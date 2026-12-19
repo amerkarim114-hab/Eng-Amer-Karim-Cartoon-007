@@ -66,7 +66,8 @@ const SFX={jump:()=>beep(560,0.1,'square',0.045),hit:()=>beep(150,0.2,'sawtooth'
 function rng(seed){let s=seed>>>0;return function(){s=(s*1664525+1013904223)>>>0;return s/4294967296;};}
 
 const PW=24,PH=36,GRAV=0.62;
-const G={state:'menu',score:0,hp:3,level:0,levels:3,cam:0,t:0};
+const G={state:'menu',score:0,hp:3,level:0,levels:3,cam:0,t:0,invuln:0};
+let lastSafe={x:40,y:200};
 let player,plats=[],foes=[],coins=[],gate=null,levelLen=0,parts=[];
 const keys={left:false,right:false,jump:false};
 
@@ -78,7 +79,7 @@ function genLevel(idx){
   x=W*0.55;
   const count=10+idx*2;
   for(let i=0;i<count;i++){
-    const gap=70+R()*90;
+    const gap=58+R()*62;
     const w=90+R()*120;
     const dy=(R()-0.5)*130;
     y=Math.max(H*0.42,Math.min(H*0.86,y+dy));
@@ -92,7 +93,7 @@ function genLevel(idx){
   plats.push({x:levelLen-140,y:Math.max(H*0.5,y-40),w:180,h:90});
   gate={x:levelLen-90,y:Math.max(H*0.5,y-40)-120};
   player={x:40,y:H*0.78-PH,vx:0,vy:0,onGround:false,face:1};
-  G.cam=0;
+  G.cam=0; G.invuln=60; lastSafe={x:40,y:H*0.78-PH-4};
   document.getElementById('hudR').textContent='النقاط '+G.score;
   document.getElementById('hudL').textContent='♥'.repeat(Math.max(0,G.hp))+'♡'.repeat(Math.max(0,3-G.hp));
 }
@@ -133,7 +134,14 @@ function update(){
   if(hit){if(player.vy>0){player.y=hit.y-player.h;player.onGround=true;}else{player.y=hit.y+hit.h;}player.vy=0;}
   else player.y=ny;
   if(player.x<0)player.x=0;
-  if(player.y>H+200){G.hp--;SFX.hit();if(G.hp<=0)return lose('وقعت في الحفرة.');player.x=Math.max(30,player.x-160);player.y=H*0.5;player.vy=0;updHud();}
+  if(G.invuln>0)G.invuln--;
+  if(player.onGround&&player.y<H-40)lastSafe={x:player.x,y:player.y-4};
+  if(player.y>H+180){
+    if(G.invuln>0)return;
+    G.hp--;SFX.hit();G.invuln=90;updHud();
+    if(G.hp<=0)return lose('وقعت في الحفرة.');
+    player.x=lastSafe.x;player.y=lastSafe.y;player.vx=0;player.vy=0;
+  }
   for(const f of foes){
     if(!f.alive)continue;
     f.x+=f.sp*f.dir;
