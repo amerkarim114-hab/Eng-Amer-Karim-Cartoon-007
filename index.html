@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>درج النجوم — Eng Amer Karim</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:#0d1424;color:#26324a;font-family:"Segoe UI",Tahoma,system-ui,sans-serif;overflow:hidden}
+#app{height:100%;display:flex;flex-direction:column}
+header{display:flex;align-items:center;justify-content:space-between;padding:6px 12px;background:#fff;border-bottom:3px solid #ffd166;flex:0 0 auto}
+header .name{font-weight:900;color:#ff7aa2;font-size:15px}
+header .title{font-size:14px;font-weight:800;color:#26324a}
+#stage{position:relative;flex:1 1 auto;min-height:0}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+#hud{position:absolute;inset:0;pointer-events:none;padding:8px 12px;display:flex;justify-content:space-between;font-size:14px;font-weight:900;color:#fff;text-shadow:0 2px 6px rgba(0,0,0,.35)}
+#hud .box{background:rgba(38,50,74,.55);border-radius:12px;padding:4px 10px}
+#overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(255,255,255,.94);text-align:center;padding:18px}
+#overlay.hide{display:none}
+#overlay h1{font-size:24px;color:#ff7aa2}
+#overlay p{font-size:15px;color:#26324a;line-height:1.8;max-width:560px;font-weight:600}
+.btn{cursor:pointer;border:0;border-radius:16px;padding:12px 30px;font-size:17px;font-weight:900;font-family:inherit;color:#26324a;background:linear-gradient(180deg,#ffe066,#ffc93c);box-shadow:0 6px 0 #e0a800}
+.btn:active{transform:translateY(3px);box-shadow:0 3px 0 #e0a800}
+#pad{position:absolute;inset:auto 0 0 0;display:flex;justify-content:space-between;padding:10px 12px 16px;pointer-events:none}
+#pad .side{display:flex;gap:10px;pointer-events:auto}
+.key{width:66px;height:66px;border-radius:50%;background:rgba(255,255,255,.85);border:3px solid #26324a;color:#26324a;font-size:24px;font-weight:900;display:flex;align-items:center;justify-content:center;user-select:none;font-family:inherit}
+.key:active{background:#ffd166}
+.key.act{background:#ffd166}
+footer{flex:0 0 auto;padding:5px 12px;font-size:11px;color:#fff;text-align:center;background:#26324a}
+</style>
+</head>
+<body>
+<div id="app">
+  <header><span class="name">Eng Amer Karim</span><span class="title">درج النجوم</span></header>
+  <div id="stage">
+    <canvas id="c"></canvas>
+    <div id="hud"><div class="box" id="hudL">♥♥♥</div><div class="box" id="hudR">0</div></div>
+    <div id="pad">
+      <div class="side"><div class="key" data-k="left">◀</div><div class="key" data-k="right">▶</div></div>
+      <div class="side"><div class="key act" data-k="jump">▲</div></div>
+    </div>
+    <div id="overlay">
+      <h1>درج النجوم</h1>
+      <p id="ovText">ساعد كوكو يقفز على المنصات ويجمع النجوم ويوصل للعلم قبل ما العفريت الوردي يمسكه. ٣ مراحل.</p>
+      <button class="btn" id="ovBtn">يلا نلعب</button>
+      <p style="font-size:12px;color:#7b88a1">كيبورد: ← → للحركة · مسافة للقفز · R إعادة</p>
+    </div>
+  </div>
+  <footer>تصميم وتطوير: Eng Amer Karim · لعبة أصلية</footer>
+</div>
+<script>
+(function(){
+"use strict";
+const CFG={"title": "درج النجوم", "seed": 1222, "pal": {"sky1": "#7fd4ff", "sky2": "#c9f0ff", "ground": "#ffd166", "accent": "#ff7aa2", "hero": "#4ecdc4", "foe": "#ff6b6b", "ink": "#26324a"}};
+const cvs=document.getElementById('c'), ctx=cvs.getContext('2d');
+let W=960,H=540,DPR=Math.min(2,window.devicePixelRatio||1);
+function resize(){const r=cvs.parentElement.getBoundingClientRect();W=Math.max(320,r.width);H=Math.max(240,r.height);cvs.width=W*DPR;cvs.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0);}
+addEventListener('resize',resize);
+let AC=null;function ac(){if(!AC){try{AC=new(window.AudioContext||window.webkitAudioContext)();}catch(e){}}return AC;}
+function beep(f,d,t,v){const a=ac();if(!a)return;const o=a.createOscillator(),g=a.createGain();o.type=t||'square';o.frequency.value=f;g.gain.value=v||0.05;o.connect(g);g.connect(a.destination);const n=a.currentTime;o.start(n);g.gain.exponentialRampToValueAtTime(0.0001,n+d);o.stop(n+d+0.02);}
+const SFX={jump:()=>beep(560,0.1,'square',0.045),hit:()=>beep(150,0.2,'sawtooth',0.07),
+ win:()=>{[523,659,784,1046].forEach((f,i)=>setTimeout(()=>beep(f,0.16,'triangle',0.06),i*110));},
+ lose:()=>{[400,320,240,170].forEach((f,i)=>setTimeout(()=>beep(f,0.2,'sawtooth',0.06),i*130));},
+ coin:()=>{beep(880,0.08,'sine',0.05);setTimeout(()=>beep(1180,0.1,'sine',0.04),70);}};
+
+function rng(seed){let s=seed>>>0;return function(){s=(s*1664525+1013904223)>>>0;return s/4294967296;};}
+
+const PW=24,PH=36,GRAV=0.62;
+const G={state:'menu',score:0,hp:3,level:0,levels:3,cam:0,t:0};
+let player,plats=[],foes=[],coins=[],gate=null,levelLen=0,parts=[];
+const keys={left:false,right:false,jump:false};
+
+function genLevel(idx){
+  const R=rng(CFG.seed+idx*977);
+  plats=[];foes=[];coins=[];parts=[];
+  let x=0, y=H*0.78;
+  plats.push({x:0,y:y,w:W*0.55,h:90});
+  x=W*0.55;
+  const count=10+idx*2;
+  for(let i=0;i<count;i++){
+    const gap=70+R()*90;
+    const w=90+R()*120;
+    const dy=(R()-0.5)*130;
+    y=Math.max(H*0.42,Math.min(H*0.86,y+dy));
+    x+=gap;
+    plats.push({x:x,y:y,w:w,h:24});
+    if(R()<0.72) coins.push({x:x+w*0.5,y:y-46,got:false});
+    if(R()<0.62) foes.push({x:x+w*0.3,y:y-30,lo:x+6,hi:x+w-32,dir:R()<0.5?1:-1,sp:0.9+R()*1.2,alive:true});
+    x+=w;
+  }
+  levelLen=x+180;
+  plats.push({x:levelLen-140,y:Math.max(H*0.5,y-40),w:180,h:90});
+  gate={x:levelLen-90,y:Math.max(H*0.5,y-40)-120};
+  player={x:40,y:H*0.78-PH,vx:0,vy:0,onGround:false,face:1};
+  G.cam=0;
+  document.getElementById('hudR').textContent='النقاط '+G.score;
+  document.getElementById('hudL').textContent='♥'.repeat(Math.max(0,G.hp))+'♡'.repeat(Math.max(0,3-G.hp));
+}
+function startGame(){G.score=0;G.hp=3;G.level=0;G.state='play';genLevel(0);document.getElementById('overlay').classList.add('hide');}
+function nextLevel(){
+  G.level++;
+  if(G.level>=G.levels){G.state='win';SFX.win();show('كسبت! 🎉','خلصت كل المراحل والنقاط '+G.score+'.','العب تاني');return;}
+  genLevel(G.level);
+}
+function show(t,x,b){document.querySelector('#overlay h1').textContent=t;document.getElementById('ovText').textContent=x;document.getElementById('ovBtn').textContent=b;document.getElementById('overlay').classList.remove('hide');}
+function lose(msg){G.state='lose';SFX.lose();show('خسرت',' '+(msg||'')+' النقاط '+G.score+'. جرّب تاني!','حاول تاني');}
+document.getElementById('ovBtn').onclick=()=>{ac();startGame();};
+const KMAP={ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right',Space:'jump',ArrowUp:'jump',KeyW:'jump'};
+addEventListener('keydown',e=>{if(KMAP[e.code]){keys[KMAP[e.code]]=true;e.preventDefault();}if(e.code==='KeyR'&&G.state==='play')genLevel(G.level);});
+addEventListener('keyup',e=>{if(KMAP[e.code]){keys[KMAP[e.code]]=false;e.preventDefault();}});
+document.querySelectorAll('#pad .key').forEach(el=>{const k=el.dataset.k;
+  el.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true;});
+  el.addEventListener('pointerup',e=>{e.preventDefault();keys[k]=false;});
+  el.addEventListener('pointerleave',()=>{keys[k]=false;});
+});
+
+function solid(x,y,w,h){for(const p of plats){if(x+w>p.x&&x<p.x+p.w&&y+h>p.y&&y<p.y+p.h)return p;}return null;}
+function update(){
+  G.t++;
+  const acc=0.95,maxs=4.7;
+  if(keys.left){player.vx-=acc;player.face=-1;}
+  if(keys.right){player.vx+=acc;player.face=1;}
+  if(!keys.left&&!keys.right)player.vx*=0.84;
+  player.vx=Math.max(-maxs,Math.min(maxs,player.vx));
+  if(keys.jump&&player.onGround){player.vy=-12.4;player.onGround=false;SFX.jump();}
+  keys.jump=false;
+  player.vy+=GRAV;if(player.vy>16)player.vy=16;
+  let nx=player.x+player.vx;
+  if(solid(nx,player.y,player.w,player.h))player.vx=0;else player.x=nx;
+  player.onGround=false;
+  let ny=player.y+player.vy;
+  const hit=solid(player.x,ny,player.w,player.h);
+  if(hit){if(player.vy>0){player.y=hit.y-player.h;player.onGround=true;}else{player.y=hit.y+hit.h;}player.vy=0;}
+  else player.y=ny;
+  if(player.x<0)player.x=0;
+  if(player.y>H+200){G.hp--;SFX.hit();if(G.hp<=0)return lose('وقعت في الحفرة.');player.x=Math.max(30,player.x-160);player.y=H*0.5;player.vy=0;updHud();}
+  for(const f of foes){
+    if(!f.alive)continue;
+    f.x+=f.sp*f.dir;
+    if(f.x<f.lo){f.x=f.lo;f.dir=1;}if(f.x>f.hi){f.x=f.hi;f.dir=-1;}
+    if(Math.abs((f.x+13)-(player.x+PW/2))<26&&Math.abs((f.y+13)-(player.y+PH/2))<30){
+      G.hp--;SFX.hit();f.alive=false;
+      player.vx=player.x<f.x?-5:5;player.vy=-6;
+      if(G.hp<=0)return lose('الوحش لمسك.');
+      updHud();
+    }
+  }
+  for(const c of coins){if(!c.got&&Math.hypot(c.x-(player.x+PW/2),c.y-(player.y+PH/2))<30){c.got=true;G.score+=25;SFX.coin();updHud();}}
+  for(const p of parts){p.x+=p.vx;p.y+=p.vy;p.vy+=0.2;p.life--;}
+  parts=parts.filter(p=>p.life>0);
+  const target=player.x-W*0.38;G.cam+=(target-G.cam)*0.14;if(G.cam<0)G.cam=0;
+  if(player.x+PW>gate.x&&Math.abs(player.y-gate.y)<140){G.score+=100;SFX.win();nextLevel();}
+}
+function updHud(){document.getElementById('hudL').textContent='♥'.repeat(Math.max(0,G.hp))+'♡'.repeat(Math.max(0,3-G.hp));document.getElementById('hudR').textContent='النقاط '+G.score;}
+
+function draw(){
+  const p=CFG.pal;
+  const sky=ctx.createLinearGradient(0,0,0,H);sky.addColorStop(0,p.sky1);sky.addColorStop(1,p.sky2);
+  ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+  // clouds
+  ctx.fillStyle='rgba(255,255,255,.7)';
+  for(let i=0;i<6;i++){const cx=((i*260-G.cam*0.2)%(W+300)+W+300)%(W+300)-150;const cy=60+((i*53)%90);
+    ctx.beginPath();ctx.arc(cx,cy,26,0,7);ctx.arc(cx+28,cy+6,20,0,7);ctx.arc(cx-26,cy+8,18,0,7);ctx.fill();}
+  // hills
+  ctx.fillStyle='rgba(255,255,255,.28)';
+  for(let i=0;i<8;i++){const hx=((i*300-G.cam*0.45)%(W+400)+W+400)%(W+400)-200;
+    ctx.beginPath();ctx.arc(hx,H*0.72,120,Math.PI,0);ctx.fill();}
+  // platforms
+  for(const pl of plats){
+    const sx=pl.x-G.cam;if(sx>W+60||sx+pl.w<-60)continue;
+    ctx.fillStyle=p.ground;ctx.fillRect(sx,pl.y,pl.w,pl.h);
+    ctx.fillStyle='rgba(255,255,255,.35)';ctx.fillRect(sx,pl.y,pl.w,6);
+    ctx.fillStyle='rgba(0,0,0,.12)';ctx.fillRect(sx,pl.y+pl.h-8,pl.w,8);
+  }
+  // coins
+  for(const c of coins){if(c.got)continue;const sx=c.x-G.cam;if(sx<-30||sx>W+30)continue;
+    ctx.fillStyle='#ffd166';ctx.beginPath();ctx.arc(sx,c.y,11,0,7);ctx.fill();
+    ctx.strokeStyle='#e0a800';ctx.lineWidth=3;ctx.stroke();}
+  // foes
+  for(const f of foes){if(!f.alive)continue;const sx=f.x-G.cam;if(sx<-40||sx>W+40)continue;
+    ctx.fillStyle=p.foe;ctx.beginPath();ctx.ellipse(sx+13,f.y+14,14,13,0,0,7);ctx.fill();
+    ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(sx+8,f.y+11,4,0,7);ctx.arc(sx+18,f.y+11,4,0,7);ctx.fill();
+    ctx.fillStyle='#26324a';ctx.beginPath();ctx.arc(sx+9,f.y+11,2,0,7);ctx.arc(sx+19,f.y+11,2,0,7);ctx.fill();}
+  // gate
+  const gx=gate.x-G.cam;
+  if(gx<W+120){
+    ctx.fillStyle=p.accent;ctx.fillRect(gx,gate.y,12,120);ctx.fillRect(gx+60,gate.y,12,120);
+    ctx.fillRect(gx-8,gate.y-10,88,14);
+    ctx.fillStyle='#26324a';ctx.font='900 15px Tahoma';ctx.textAlign='center';ctx.fillText('النهاية',gx+36,gate.y-20);ctx.textAlign='start';
+  }
+  // player
+  const px=player.x-G.cam,py=player.y;
+  ctx.fillStyle=p.hero;ctx.beginPath();ctx.ellipse(px+PW/2,py+PH*0.62,PW*0.55,PH*0.4,0,0,7);ctx.fill();
+  ctx.fillStyle='#ffe0c2';ctx.beginPath();ctx.arc(px+PW/2,py+PH*0.28,PW*0.42,0,7);ctx.fill();
+  ctx.fillStyle='#26324a';ctx.beginPath();ctx.arc(px+PW*0.38,py+PH*0.26,2.6,0,7);ctx.arc(px+PW*0.62,py+PH*0.26,2.6,0,7);ctx.fill();
+  ctx.strokeStyle='#26324a';ctx.lineWidth=2;ctx.beginPath();ctx.arc(px+PW/2,py+PH*0.34,5,0.2,2.9);ctx.stroke();
+  // particles
+  for(const q of parts){ctx.globalAlpha=Math.max(0,q.life/22);ctx.fillStyle=q.c;ctx.beginPath();ctx.arc(q.x-G.cam,q.y,3,0,7);ctx.fill();}
+  ctx.globalAlpha=1;
+  // progress
+  const pw=W*0.42,pxs=(W-pw)/2;
+  ctx.fillStyle='rgba(255,255,255,.55)';ctx.fillRect(pxs,16,pw,9);
+  ctx.fillStyle=p.accent;ctx.fillRect(pxs,16,pw*Math.min(1,player.x/levelLen),9);
+}
+let last=performance.now();
+function loop(now){const dt=Math.min(0.05,(now-last)/1000);last=now;if(G.state==='play')update();
+  if(G.state==='menu'){ctx.fillStyle='#0d1424';ctx.fillRect(0,0,W,H);}else draw();requestAnimationFrame(loop);}
+resize();genLevel(0);G.state='menu';requestAnimationFrame(loop);
+window.GAME={get state(){return G.state;},get score(){return G.score;},get hp(){return G.hp;},get level(){return G.level;},
+ get x(){return Math.round(player.x);},get coinsLeft(){return coins.filter(c=>!c.got).length;},start:startGame};
+})();
+</script>
+</body>
+</html>
